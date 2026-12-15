@@ -189,9 +189,11 @@ In `all` mode the total widget height grows with the number of workspaces, cappe
 
 By default the widget is sized to fit the windows, so as you scroll through a workspace the focused window moves around inside the minimap. With `center_viewport = true` the viewport (the part of the strip that is on screen) stays in the middle of the widget and the windows slide behind it, the way Niri's scrolling layout feels: whatever is on screen is always at the same spot in the minimap.
 
-The widget is made wide enough to show the furthest content on either side of the viewport on *both* sides, capped at `max_width_percent`; content beyond the cap is clipped. This applies in both `all` and `current` modes.
+The widget reserves room on *both* sides of the viewport for each workspace's full scroll range (how far content can reach past either edge once scrolled to the end), so its width doesn't change as you scroll, capped at `max_width_percent`; content beyond the cap is clipped. This applies in both `all` and `current` modes.
 
 In `all` mode the active workspace row is held in place vertically too: the widget reserves room for every other workspace both above and below it (so with N workspaces it is 2N - 1 rows tall, still capped at `max_height_percent`), and the rows move past the active one as you switch workspaces.
+
+Because of those reserved rows the height cap is reached much sooner: on a 1080p monitor with `height = 100` and the default `max_height_percent`, rows start shrinking at 5 workspaces instead of 8. With `background_opacity` above 0, the background is drawn only behind the occupied rows, not the empty space reserved around them.
 
 ### Window Labels and Icons
 

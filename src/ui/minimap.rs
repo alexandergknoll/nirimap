@@ -498,6 +498,7 @@ struct AllModeGeometry {
 
 fn compute_all_mode_geometry(
     rows: &[WorkspaceLayout<'_>],
+    active_id: Option<u64>,
     display: &DisplayConfig,
     workspace_gap: f64,
     max_width: f64,
@@ -512,7 +513,10 @@ fn compute_all_mode_geometry(
     // the widget height stays the same while switching.
     let (n, first_row_slot) = if display.center_viewport {
         let others = rows.len().saturating_sub(1);
-        let active = rows.iter().position(|l| l.workspace.is_active).unwrap_or(0);
+        let active = rows
+            .iter()
+            .position(|l| Some(l.workspace.id) == active_id)
+            .unwrap_or(0);
         (
             (2 * others + 1) as f64,
             (others - active.min(others)) as f64,
@@ -655,7 +659,18 @@ fn compute_widget_dimensions(
                         max_width,
                     )
                 });
-                geom.map_or(min_widget_width, |(width, _, _)| width)
+                geom.map_or_else(
+                    || {
+                        current_mode_empty_width(
+                            state,
+                            row_height,
+                            viewport_width,
+                            min_widget_width,
+                            max_width,
+                        )
+                    },
+                    |(width, _, _)| width,
+                )
             } else {
                 let scaled_w = layout
                     .as_ref()
@@ -674,6 +689,7 @@ fn compute_widget_dimensions(
             let rows = all_mode_rows(state, viewport_width);
             let geom = compute_all_mode_geometry(
                 &rows,
+                state.active_workspace_id,
                 display,
                 workspace_gap,
                 max_width,
@@ -717,6 +733,28 @@ fn current_mode_centered(
     Some((width, viewport_anchor_x - layout.align_x * scale, scale))
 }
 
+/// `current` mode with `center_viewport` on a workspace with nothing tiled: the
+/// viewport at the scale of the tallest column on any workspace, as `all` mode
+/// does, so switching to the trailing empty workspace doesn't collapse the widget.
+fn current_mode_empty_width(
+    state: &MinimapState,
+    row_inner_height: f64,
+    viewport_width: f64,
+    min_width: f64,
+    max_width: f64,
+) -> f64 {
+    let tallest = state
+        .workspaces_sorted()
+        .into_iter()
+        .map(|ws| build_workspace_layout(ws, viewport_width).max_height)
+        .fold(0.0_f64, f64::max);
+    if tallest <= 0.0 || row_inner_height <= 0.0 {
+        return min_width;
+    }
+    let viewport_scaled = viewport_width * row_inner_height / tallest;
+    centered_width_and_anchor(viewport_scaled, 0.0, min_width, max_width).0
+}
+
 fn draw_minimap(
     ctx: &mut DrawCtx<'_>,
     width: i32,
@@ -725,7 +763,6 @@ fn draw_minimap(
     viewport_width: f64,
 ) {
     let cr = ctx.cr;
-    let appearance = &ctx.config.appearance;
     let width = width as f64;
     let height = height as f64;
 
@@ -734,23 +771,35 @@ fn draw_minimap(
     cr.paint().ok();
     cr.set_operator(Operator::Over);
 
-    // Optional background (transparent by default).
-    if appearance.background_opacity > 0.0 {
-        if let Some(bg_color) = ctx.palette.background {
-            cr.set_source_rgba(
-                bg_color.r,
-                bg_color.g,
-                bg_color.b,
-                appearance.background_opacity,
-            );
-            rounded_rectangle(cr, 0.0, 0.0, width, height, appearance.border_radius * 2.0);
-            cr.fill().ok();
-        }
+    // Optional background (transparent by default). `all` mode with
+    // `center_viewport` paints its own, behind the occupied rows only.
+    let display = &ctx.config.display;
+    if !(display.center_viewport && display.workspace_mode == WorkspaceMode::All) {
+        paint_background(ctx, 0.0, width, height);
     }
 
     match ctx.config.display.workspace_mode {
         WorkspaceMode::Current => draw_current_workspace(ctx, state, width, height, viewport_width),
         WorkspaceMode::All => draw_all_workspaces(ctx, state, width, height, viewport_width),
+    }
+}
+
+/// Paint the optional background over a full-width band from `y`, `height` tall.
+fn paint_background(ctx: &DrawCtx<'_>, y: f64, width: f64, height: f64) {
+    let appearance = &ctx.config.appearance;
+    if appearance.background_opacity <= 0.0 {
+        return;
+    }
+    if let Some(bg_color) = ctx.palette.background {
+        let cr = ctx.cr;
+        cr.set_source_rgba(
+            bg_color.r,
+            bg_color.g,
+            bg_color.b,
+            appearance.background_opacity,
+        );
+        rounded_rectangle(cr, 0.0, y, width, height, appearance.border_radius * 2.0);
+        cr.fill().ok();
     }
 }
 
@@ -816,6 +865,7 @@ fn draw_all_workspaces(
     // Recompute with the actual widget size as the cap, matching update_size().
     let geom = compute_all_mode_geometry(
         &rows,
+        state.active_workspace_id,
         &ctx.config.display,
         appearance.workspace_gap,
         width,
@@ -827,6 +877,12 @@ fn draw_all_workspaces(
 
     let row_width = (width - PADDING * 2.0).max(0.0);
     let mut y = PADDING + geom.first_row_slot * (geom.row_height + appearance.workspace_gap);
+    if ctx.config.display.center_viewport {
+        // Only behind the rows, not the empty slots kept around them.
+        let n = rows.len() as f64;
+        let band = n * geom.row_height + (n - 1.0) * appearance.workspace_gap + PADDING * 2.0;
+        paint_background(ctx, y - PADDING, width, band);
+    }
     for layout in &rows {
         // Active workspace border.
         if layout.workspace.is_active && appearance.active_workspace_border_width > 0.0 {
@@ -1032,7 +1088,10 @@ mod tests {
             .iter()
             .map(|w| build_workspace_layout(w, VIEWPORT))
             .collect();
-        compute_all_mode_geometry(&rows, display, 4.0, max_width, 10_000.0, VIEWPORT)
+        let active_id = ws.iter().find(|w| w.is_active).map(|w| w.id);
+        compute_all_mode_geometry(
+            &rows, active_id, display, 4.0, max_width, 10_000.0, VIEWPORT,
+        )
     }
 
     fn assert_close(a: f64, b: f64) {
@@ -1092,6 +1151,50 @@ mod tests {
                 current_mode_centered(&layout, 100.0, VIEWPORT, 0.0, 10_000.0).unwrap();
             assert_close(width, 100.0 + 2.0 * 100.0 + 2.0 * PADDING);
         }
+    }
+
+    #[test]
+    fn test_current_mode_centered_empty_workspace_keeps_viewport_width() {
+        // The active workspace is empty; the other one's 1000-tall columns set
+        // the scale (0.1 at an inner height of 100), so the widget stays as wide
+        // as the viewport instead of collapsing to the minimum.
+        let full = workspace(1, 1, false, 0);
+        let empty = Workspace {
+            id: 2,
+            idx: 2,
+            output: None,
+            windows: HashMap::new(),
+            is_active: true,
+            active_window_id: None,
+        };
+        let state = MinimapState {
+            workspaces: HashMap::from([(1, full), (2, empty)]),
+            active_workspace_id: Some(2),
+            focused_window_id: None,
+        };
+        let width = current_mode_empty_width(&state, 100.0, VIEWPORT, 0.0, 10_000.0);
+        assert_close(width, 100.0 + 2.0 * PADDING);
+    }
+
+    #[test]
+    fn test_all_mode_centered_active_row_follows_active_id() {
+        // Two outputs can each have an `is_active` workspace; the row held in
+        // place is the focused one (`active_workspace_id`).
+        let ws = [workspace(1, 1, true, 0), workspace(2, 2, true, 0)];
+        let rows: Vec<_> = ws
+            .iter()
+            .map(|w| build_workspace_layout(w, VIEWPORT))
+            .collect();
+        let geom = compute_all_mode_geometry(
+            &rows,
+            Some(2),
+            &display(true),
+            4.0,
+            10_000.0,
+            10_000.0,
+            VIEWPORT,
+        );
+        assert_close(geom.first_row_slot, 0.0);
     }
 
     #[test]
