@@ -556,11 +556,12 @@ fn compute_all_mode_geometry(
 
     let viewport_scaled = viewport_width * scale;
     let (widget_width, viewport_anchor_x) = if display.center_viewport {
-        let side = if has_content {
-            centered_side_extent(combined_left, combined_right, viewport_width) * scale
-        } else {
-            0.0
-        };
+        let side = rows
+            .iter()
+            .filter(|l| l.has_tiled)
+            .map(|l| centered_side_extent(l, viewport_width))
+            .fold(0.0_f64, f64::max)
+            * scale;
         centered_width_and_anchor(viewport_scaled, side, min_widget_width, max_width)
     } else {
         let (scaled_content_width, ideal_anchor) = if has_content {
@@ -598,12 +599,16 @@ fn compute_all_mode_geometry(
     }
 }
 
-/// How far content reaches past the viewport on its wider side, in workspace
-/// units, given viewport-relative extents (`left` <= 0 means content left of
-/// the viewport). With `center_viewport`, both sides get this much room so all
-/// content fits around a centered viewport.
-fn centered_side_extent(left: f64, right: f64, viewport_width: f64) -> f64 {
-    (-left).max(right - viewport_width).max(0.0)
+/// Room a workspace needs on each side of a centered viewport, in workspace
+/// units. This is the full scroll range (`total_width - viewport_width`, the
+/// overhang once scrolled to either end), not the current overhang, so the
+/// widget width doesn't change as you scroll. Content already reaching further
+/// (e.g. a shrunk window right-aligned in the viewport) widens it.
+fn centered_side_extent(layout: &WorkspaceLayout<'_>, viewport_width: f64) -> f64 {
+    (layout.total_width - viewport_width)
+        .max(-layout.anchored_left)
+        .max(layout.anchored_right - viewport_width)
+        .max(0.0)
 }
 
 /// Widget width and viewport left edge (screen x) for `center_viewport`: the
@@ -706,7 +711,7 @@ fn current_mode_centered(
         return None;
     }
     let scale = row_inner_height / layout.max_height;
-    let side = centered_side_extent(layout.anchored_left, layout.anchored_right, viewport_width);
+    let side = centered_side_extent(layout, viewport_width);
     let (width, viewport_anchor_x) =
         centered_width_and_anchor(viewport_width * scale, side * scale, min_width, max_width);
     Some((width, viewport_anchor_x - layout.align_x * scale, scale))
@@ -986,7 +991,18 @@ mod tests {
     /// A workspace with three 500-wide columns (1500 total, viewport 1000),
     /// scrolled so the viewport's left edge is at column `first_visible`.
     fn workspace(id: u64, idx: u8, is_active: bool, first_visible: usize) -> Workspace {
-        let windows: HashMap<u64, Window> = (0..3)
+        workspace_with_columns(id, idx, is_active, first_visible, 3)
+    }
+
+    /// Like `workspace`, with `columns` 500-wide columns.
+    fn workspace_with_columns(
+        id: u64,
+        idx: u8,
+        is_active: bool,
+        first_visible: usize,
+        columns: usize,
+    ) -> Workspace {
+        let windows: HashMap<u64, Window> = (0..columns)
             .map(|col| {
                 let wid = id * 10 + col as u64;
                 let pos = is_active.then_some(((col as f64 - first_visible as f64) * 500.0, 0.0));
@@ -1057,6 +1073,24 @@ mod tests {
             );
             assert_close(geom.widget_width, 100.0 + 2.0 * 50.0 + 2.0 * PADDING);
             assert_close(geom.viewport_anchor_x + 50.0, geom.widget_width / 2.0);
+        }
+    }
+
+    #[test]
+    fn test_centered_width_constant_while_scrolling() {
+        // Four columns (2000 wide, viewport 1000): 1000 of overhang at either
+        // end but 500 on each side in the middle. The widget reserves the full
+        // 1000 (100 px at scale 0.1) on both sides at every scroll position.
+        for first_visible in 0..3 {
+            let ws = workspace_with_columns(1, 1, true, first_visible, 4);
+            let geom = all_mode(std::slice::from_ref(&ws), &display(true), 10_000.0);
+            assert_close(geom.widget_width, 100.0 + 2.0 * 100.0 + 2.0 * PADDING);
+            assert_close(geom.viewport_anchor_x + 50.0, geom.widget_width / 2.0);
+
+            let layout = build_workspace_layout(&ws, VIEWPORT);
+            let (width, _, _) =
+                current_mode_centered(&layout, 100.0, VIEWPORT, 0.0, 10_000.0).unwrap();
+            assert_close(width, 100.0 + 2.0 * 100.0 + 2.0 * PADDING);
         }
     }
 
