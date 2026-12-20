@@ -26,6 +26,9 @@ pub enum StateUpdate {
         workspace_id: u64,
         active_window_id: Option<u64>,
     },
+    OverviewOpenedOrClosed {
+        is_open: bool,
+    },
 }
 
 /// Fetch the initial state, then forward Niri events to `on_update` until the
@@ -193,6 +196,9 @@ fn event_to_update(event: Event) -> Option<StateUpdate> {
             workspace_id,
             active_window_id,
         }),
+        Event::OverviewOpenedOrClosed { is_open } => {
+            Some(StateUpdate::OverviewOpenedOrClosed { is_open })
+        }
         _ => None,
     }
 }
