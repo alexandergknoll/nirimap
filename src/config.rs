@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// Minimap placement on screen, and label/icon placement within rectangle
@@ -242,6 +243,8 @@ pub struct IconConfig {
     pub theme_override: Option<String>,
     /// Skip icons on windows whose rectangle is smaller than this (minimap pixels)
     pub min_window_size: f64,
+    /// Icon per exact app_id: a themed icon name or an absolute file path
+    pub overrides: HashMap<String, String>,
 }
 
 impl Default for IconConfig {
@@ -253,6 +256,7 @@ impl Default for IconConfig {
             opacity: 1.0,
             theme_override: None,
             min_window_size: 16.0,
+            overrides: HashMap::new(),
         }
     }
 }
@@ -401,6 +405,9 @@ position = "center"       # Anchor within the window rectangle (same options as 
 opacity = 1.0             # Icon opacity (0.0 - 1.0)
 # theme_override = "Papirus" # GTK icon theme name (defaults to system theme)
 min_window_size = 16      # Skip icons on rectangles smaller than this (minimap pixels)
+# [icons.overrides]       # Icon per app_id: a themed icon name or an absolute file path
+# "org.example.App" = "example-icon"
+# "my-script" = "/usr/share/pixmaps/script.png"
 
 [behavior]
 show_on_overview = true        # Keep visible in Niri overview mode
@@ -500,6 +507,7 @@ mod tests {
         assert_eq!(config.icons.opacity, 1.0);
         assert_eq!(config.icons.theme_override, None);
         assert_eq!(config.icons.min_window_size, 16.0);
+        assert!(config.icons.overrides.is_empty());
 
         assert!(config.behavior.show_on_overview);
         assert!(config.behavior.always_visible);
@@ -565,6 +573,31 @@ mod tests {
     }
 
     #[test]
+    fn test_icon_overrides_deserialization() {
+        let toml = r#"
+            [icons.overrides]
+            "org.example.App" = "example-icon"
+            "my-script" = "/usr/share/pixmaps/script.png"
+        "#;
+        let config: Config = toml::from_str(toml).unwrap();
+        assert_eq!(config.icons.overrides.len(), 2);
+        assert_eq!(
+            config
+                .icons
+                .overrides
+                .get("org.example.App")
+                .map(String::as_str),
+            Some("example-icon")
+        );
+        assert_eq!(
+            config.icons.overrides.get("my-script").map(String::as_str),
+            Some("/usr/share/pixmaps/script.png")
+        );
+        // The rest of [icons] keeps its defaults
+        assert!(config.icons.enabled);
+    }
+
+    #[test]
     fn test_icon_size_auto_deserialization() {
         let toml = r#"
             [icons]
@@ -606,6 +639,7 @@ mod tests {
         assert_eq!(config.icons.size, defaults.icons.size);
         assert_eq!(config.icons.opacity, defaults.icons.opacity);
         assert_eq!(config.icons.theme_override, defaults.icons.theme_override);
+        assert_eq!(config.icons.overrides, defaults.icons.overrides);
         assert_eq!(
             config.behavior.always_visible,
             defaults.behavior.always_visible
