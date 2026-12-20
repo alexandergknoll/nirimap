@@ -27,6 +27,17 @@ pub enum WorkspaceMode {
     All,
 }
 
+/// Layer-shell layer the minimap is drawn on
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Layer {
+    /// Above other windows; covered by fullscreen windows and overlay surfaces
+    Top,
+    /// Above everything, including fullscreen windows
+    #[default]
+    Overlay,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct DisplayConfig {
@@ -42,6 +53,7 @@ pub struct DisplayConfig {
     pub margin_x: i32,
     /// Vertical margin from edge
     pub margin_y: i32,
+    pub layer: Layer,
     pub workspace_mode: WorkspaceMode,
     /// Keep the focused workspace's viewport at a fixed spot in the widget
     /// (horizontally centered; in `all` mode the active row also stays put
@@ -59,6 +71,7 @@ impl Default for DisplayConfig {
             anchor: Anchor::TopRight,
             margin_x: 10,
             margin_y: 10,
+            layer: Layer::default(),
             workspace_mode: WorkspaceMode::default(),
             center_viewport: false,
         }
@@ -356,6 +369,9 @@ anchor = "top-right"      # Position: top-left, top-center, top-right,
                           #           bottom-left, bottom-center, bottom-right, center
 margin_x = 10             # Horizontal margin from edge
 margin_y = 10             # Vertical margin from edge
+layer = "overlay"         # Layer-shell layer:
+                          #   "overlay" - above everything, including fullscreen windows
+                          #   "top"     - below fullscreen windows and other overlay surfaces
 workspace_mode = "all"    # Which workspaces to show:
                           #   "all"     - stack every workspace vertically (Overview-style)
                           #   "current" - show only the active workspace
@@ -464,6 +480,7 @@ mod tests {
         assert_eq!(config.display.anchor, Anchor::TopRight);
         assert_eq!(config.display.margin_x, 10);
         assert_eq!(config.display.margin_y, 10);
+        assert_eq!(config.display.layer, Layer::Overlay);
         assert_eq!(config.display.workspace_mode, WorkspaceMode::All);
         assert!(!config.display.center_viewport);
 
@@ -590,6 +607,7 @@ mod tests {
         let defaults = Config::default();
 
         assert_eq!(config.display.height, defaults.display.height);
+        assert_eq!(config.display.layer, defaults.display.layer);
         assert_eq!(
             config.display.center_viewport,
             defaults.display.center_viewport
@@ -629,6 +647,18 @@ mod tests {
         "#;
         let config: Config = toml::from_str(toml).unwrap();
         assert_eq!(config.display.anchor, Anchor::BottomCenter);
+    }
+
+    #[test]
+    fn test_layer_deserialization() {
+        for (value, expected) in [("top", Layer::Top), ("overlay", Layer::Overlay)] {
+            let toml = format!("[display]\nlayer = \"{}\"", value);
+            let config: Config = toml::from_str(&toml).unwrap();
+            assert_eq!(config.display.layer, expected);
+        }
+
+        let toml = "[display]\nlayer = \"background\"";
+        assert!(toml::from_str::<Config>(toml).is_err());
     }
 
     #[test]

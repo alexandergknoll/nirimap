@@ -38,7 +38,7 @@ src/
 
 ### Rendering
 - GTK4 `DrawingArea` with Cairo for custom drawing
-- `gtk4-layer-shell` for Wayland layer surface (overlay layer)
+- `gtk4-layer-shell` for Wayland layer surface (overlay layer by default, `display.layer`)
 - Click-through via empty Wayland input region
 - Config colours are parsed once per load into a `Palette` (invalid values log a warning and use fallbacks)
 - Dynamic width sizing based on workspace content

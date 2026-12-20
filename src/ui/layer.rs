@@ -2,9 +2,9 @@ use gtk4::prelude::*;
 use gtk4::{Application, ApplicationWindow};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
-use crate::config::{Anchor, Config};
+use crate::config::{self, Anchor, Config};
 
-/// Create the layer-shell overlay window.
+/// Create the layer-shell window.
 pub fn create_layer_window(app: &Application, config: &Config) -> ApplicationWindow {
     let window = ApplicationWindow::builder()
         .application(app)
@@ -19,7 +19,10 @@ pub fn create_layer_window(app: &Application, config: &Config) -> ApplicationWin
 
     window.init_layer_shell();
     window.set_namespace(Some("nirimap"));
-    window.set_layer(Layer::Overlay); // above fullscreen windows
+    window.set_layer(match config.display.layer {
+        config::Layer::Top => Layer::Top,
+        config::Layer::Overlay => Layer::Overlay,
+    });
     window.set_exclusive_zone(0);
     window.set_keyboard_mode(KeyboardMode::None);
     // GTK-level click-through; the Wayland-level input region is emptied on realize.
