@@ -52,7 +52,7 @@ src/
 - Tracks last focused window to prevent duplicate show events
 - Distinguishes between new windows and property updates
 - Auto-hide with configurable timeout when `always_visible = false`
-- `visibility_for()` in `src/ui/minimap.rs` decides what each event or overview open/close does, from `always_visible`, `show_on_events` and `show_on_overview`
+- `visibility_for()` in `src/ui/minimap.rs` decides what each event, overview open/close or config reload does, from `always_visible`, `show_on_events` and `show_on_overview`
 - Optional fade in/out (`fade_in_ms` / `fade_out_ms`) animates the window opacity from a GTK tick callback; `hide()` stays instant
 
 ## Common Tasks

@@ -104,10 +104,21 @@ impl MinimapWidget {
                     self.cancel_hide_timeout();
                 }
             }
-            Visibility::AutoHide => self.schedule_hide(),
+            Visibility::AutoHide => {
+                if self.is_visible() {
+                    self.schedule_hide();
+                }
+            }
             Visibility::Hide => self.fade_out(),
             Visibility::Keep => {}
         }
+    }
+
+    fn is_visible(&self) -> bool {
+        self.window
+            .borrow()
+            .as_ref()
+            .is_some_and(|w| w.is_visible())
     }
 
     fn fade_in(&self) {
@@ -123,12 +134,7 @@ impl MinimapWidget {
 
     fn fade_out(&self) {
         self.cancel_hide_timeout();
-        let is_visible = self
-            .window
-            .borrow()
-            .as_ref()
-            .is_some_and(|w| w.is_visible());
-        if is_visible {
+        if self.is_visible() {
             let fade_out_ms = self.config.borrow().behavior.fade_out_ms;
             fade_window(&self.window, &self.fade, 0.0, fade_out_ms, true);
         }
@@ -141,22 +147,27 @@ impl MinimapWidget {
     /// minimap nor advance `last_shown_focus_id`, so returning focus from a
     /// popup to the previous tile doesn't re-trigger a show.
     pub fn show_on_focus_change(&self, window_id: Option<u64>) -> bool {
-        let last_id = self.last_shown_focus_id.get();
+        // Niri drops focus just before it opens the overview, so showing here would flash it.
+        let Some(window_id) = window_id else {
+            return false;
+        };
 
-        if window_id == last_id {
+        if self.last_shown_focus_id.get() == Some(window_id) {
             return false;
         }
 
         if !self.config.borrow().behavior.show_for_floating_windows {
-            let is_floating = window_id
-                .and_then(|id| self.state.borrow().find_window(id).map(|w| w.is_floating))
-                .unwrap_or(false);
+            let is_floating = self
+                .state
+                .borrow()
+                .find_window(window_id)
+                .is_some_and(|w| w.is_floating);
             if is_floating {
                 return false;
             }
         }
 
-        self.last_shown_focus_id.set(window_id);
+        self.last_shown_focus_id.set(Some(window_id));
         self.show();
         true
     }
@@ -218,6 +229,7 @@ impl MinimapWidget {
 
                 self.update_size();
                 self.drawing_area.queue_draw();
+                self.apply_visibility(Trigger::ConfigReloaded);
 
                 tracing::info!("Configuration reloaded");
             }
@@ -321,6 +333,8 @@ enum Trigger {
     Event,
     OverviewOpened,
     OverviewClosed,
+    /// The config file was reloaded
+    ConfigReloaded,
 }
 
 /// What a [`Trigger`] does to the window.
@@ -328,7 +342,7 @@ enum Trigger {
 enum Visibility {
     /// Fade in; with `auto_hide`, hide again after `hide_timeout_ms`
     Show { auto_hide: bool },
-    /// Stay as is, then hide after `hide_timeout_ms`
+    /// If visible, hide after `hide_timeout_ms`
     AutoHide,
     /// Fade out now
     Hide,
@@ -362,6 +376,17 @@ fn visibility_for(behavior: &BehaviorConfig, overview_open: bool, trigger: Trigg
         // Closing counts as an event, so it lingers like after one.
         Trigger::OverviewClosed if behavior.show_on_events => Visibility::AutoHide,
         Trigger::OverviewClosed => Visibility::Hide,
+
+        Trigger::ConfigReloaded if overview_open => {
+            if behavior.show_on_overview {
+                Visibility::Show { auto_hide: false }
+            } else {
+                Visibility::Hide
+            }
+        }
+        Trigger::ConfigReloaded if behavior.always_visible => Visibility::Show { auto_hide: false },
+        Trigger::ConfigReloaded if behavior.show_on_events => Visibility::AutoHide,
+        Trigger::ConfigReloaded => Visibility::Hide,
     }
 }
 
@@ -1267,6 +1292,43 @@ mod tests {
         assert_eq!(
             overview_sequence(&behavior(false, false, true)),
             [Visibility::Keep, SHOW, SHOW, Visibility::Hide]
+        );
+    }
+
+    /// Visibility after a config reload with the overview closed, then open.
+    fn reload_visibility(behavior: &BehaviorConfig) -> [Visibility; 2] {
+        [
+            visibility_for(behavior, false, Trigger::ConfigReloaded),
+            visibility_for(behavior, true, Trigger::ConfigReloaded),
+        ]
+    }
+
+    #[test]
+    fn test_visibility_reload_overview_only_hides() {
+        assert_eq!(
+            reload_visibility(&behavior(false, false, true)),
+            [Visibility::Hide, SHOW]
+        );
+    }
+
+    #[test]
+    fn test_visibility_reload_on_events_lets_it_hide() {
+        assert_eq!(
+            reload_visibility(&behavior(false, true, true)),
+            [Visibility::AutoHide, SHOW]
+        );
+        assert_eq!(
+            reload_visibility(&behavior(false, true, false)),
+            [Visibility::AutoHide, Visibility::Hide]
+        );
+    }
+
+    #[test]
+    fn test_visibility_reload_always_visible() {
+        assert_eq!(reload_visibility(&behavior(true, true, true)), [SHOW, SHOW]);
+        assert_eq!(
+            reload_visibility(&behavior(true, true, false)),
+            [SHOW, Visibility::Hide]
         );
     }
 
