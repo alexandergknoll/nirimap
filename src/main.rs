@@ -250,6 +250,11 @@ fn apply_state_update(minimap: &MinimapWidget, update: StateUpdate) {
             minimap.show();
             tracing::debug!("Window layouts changed");
         }
+
+        StateUpdate::OverviewOpenedOrClosed { is_open } => {
+            minimap.set_overview_open(is_open);
+            tracing::debug!("Overview open: {}", is_open);
+        }
     }
 }
 

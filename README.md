@@ -170,8 +170,10 @@ min_window_size = 16      # Skip icons on rectangles smaller than this (minimap 
 # "my-script" = "/usr/share/pixmaps/script.png"
 
 [behavior]
-show_on_overview = true        # Keep visible in Niri overview mode (not yet implemented)
+show_on_overview = true        # Show while the Niri overview is open (false = hide it there)
 always_visible = true          # Always show minimap (false = only on events)
+show_on_events = true          # When always_visible = false, show on the events
+                               # listed under "Visibility Behavior"
 hide_timeout_ms = 2000         # Milliseconds before hiding after an event
 show_for_floating_windows = false # Surface the minimap for floating-window events
                                   # (focus to/from a floating window, floating window
@@ -231,7 +233,7 @@ When `always_visible = false`, the minimap will show temporarily when:
 - Workspace is switched
 - Window layouts change (resize, move between columns)
 
-The minimap hides automatically after `hide_timeout_ms` milliseconds.
+The minimap hides automatically after `hide_timeout_ms` milliseconds. Set `show_on_events = false` to stop these events from showing it.
 
 Set `fade_in_ms` / `fade_out_ms` to fade it in and out instead of popping (for example 120 and 180). If it is shown again while fading out, it fades back in from its current opacity.
 
@@ -244,6 +246,19 @@ By default, the minimap stays hidden for floating-window activity:
 Floating windows aren't drawn on the minimap, so this activity would
 otherwise cause a distracting on/off flash. Set
 `show_for_floating_windows = true` to restore the prior behavior.
+
+#### Niri Overview
+
+With `show_on_overview = true` (the default) the minimap stays visible the whole time the Niri overview is open, whatever `always_visible` says. When the overview closes it goes back to normal: with `always_visible = false` it hides after `hide_timeout_ms`, or right away if `show_on_events = false`. With `show_on_overview = false` it is hidden while the overview is open, and with `always_visible = true` it comes back when the overview closes.
+
+To show the minimap only in the overview:
+
+```toml
+[behavior]
+always_visible = false
+show_on_events = false
+show_on_overview = true
+```
 
 ## Known Limitations
 

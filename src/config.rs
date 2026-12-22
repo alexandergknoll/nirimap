@@ -277,10 +277,13 @@ impl Default for IconConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct BehaviorConfig {
-    /// Keep visible in Niri overview mode
+    /// Show while the Niri overview is open; if false, hide while it's open
     pub show_on_overview: bool,
-    /// Always show the minimap (if false, only shows on focus change)
+    /// Always show the minimap (if false, only shows on events)
     pub always_visible: bool,
+    /// Whether window, focus, workspace and layout events show the minimap
+    /// (when not `always_visible`)
+    pub show_on_events: bool,
     /// How long to stay visible after a show, when `always_visible` is false
     pub hide_timeout_ms: u32,
     /// Whether floating-window focus/spawn events show the minimap (when not
@@ -297,6 +300,7 @@ impl Default for BehaviorConfig {
         Self {
             show_on_overview: true,
             always_visible: true,
+            show_on_events: true,
             hide_timeout_ms: 2000,
             show_for_floating_windows: false,
             fade_in_ms: 0,
@@ -426,8 +430,10 @@ min_window_size = 16      # Skip icons on rectangles smaller than this (minimap 
 # "my-script" = "/usr/share/pixmaps/script.png"
 
 [behavior]
-show_on_overview = true        # Keep visible in Niri overview mode
+show_on_overview = true        # Show while the Niri overview is open (false = hide it there)
 always_visible = true          # Always show minimap (false = only on focus change)
+show_on_events = true          # When always_visible = false, show on window, focus,
+                               # workspace and layout events
 hide_timeout_ms = 2000         # Milliseconds before hiding after focus change
 show_for_floating_windows = false # When always_visible = false, surface the minimap for
                                   # floating-window events (focus to/from a floating window,
@@ -528,6 +534,7 @@ mod tests {
 
         assert!(config.behavior.show_on_overview);
         assert!(config.behavior.always_visible);
+        assert!(config.behavior.show_on_events);
         assert_eq!(config.behavior.hide_timeout_ms, 2000);
         assert!(!config.behavior.show_for_floating_windows);
         assert_eq!(config.behavior.fade_in_ms, 0);
@@ -661,6 +668,14 @@ mod tests {
         assert_eq!(
             config.behavior.always_visible,
             defaults.behavior.always_visible
+        );
+        assert_eq!(
+            config.behavior.show_on_overview,
+            defaults.behavior.show_on_overview
+        );
+        assert_eq!(
+            config.behavior.show_on_events,
+            defaults.behavior.show_on_events
         );
         assert_eq!(config.behavior.fade_in_ms, defaults.behavior.fade_in_ms);
         assert_eq!(config.behavior.fade_out_ms, defaults.behavior.fade_out_ms);
