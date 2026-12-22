@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// Minimap placement on screen, and label/icon placement within rectangle
@@ -27,6 +28,17 @@ pub enum WorkspaceMode {
     All,
 }
 
+/// Layer-shell layer the minimap is drawn on
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Layer {
+    /// Above other windows; covered by fullscreen windows and overlay surfaces
+    Top,
+    /// Above everything, including fullscreen windows
+    #[default]
+    Overlay,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct DisplayConfig {
@@ -42,6 +54,7 @@ pub struct DisplayConfig {
     pub margin_x: i32,
     /// Vertical margin from edge
     pub margin_y: i32,
+    pub layer: Layer,
     pub workspace_mode: WorkspaceMode,
     /// Keep the focused workspace's viewport at a fixed spot in the widget
     /// (horizontally centered; in `all` mode the active row also stays put
@@ -59,6 +72,7 @@ impl Default for DisplayConfig {
             anchor: Anchor::TopRight,
             margin_x: 10,
             margin_y: 10,
+            layer: Layer::default(),
             workspace_mode: WorkspaceMode::default(),
             center_viewport: false,
         }
@@ -242,6 +256,8 @@ pub struct IconConfig {
     pub theme_override: Option<String>,
     /// Skip icons on windows whose rectangle is smaller than this (minimap pixels)
     pub min_window_size: f64,
+    /// Icon per exact app_id: a themed icon name or an absolute file path
+    pub overrides: HashMap<String, String>,
 }
 
 impl Default for IconConfig {
@@ -253,6 +269,7 @@ impl Default for IconConfig {
             opacity: 1.0,
             theme_override: None,
             min_window_size: 16.0,
+            overrides: HashMap::new(),
         }
     }
 }
@@ -260,10 +277,13 @@ impl Default for IconConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct BehaviorConfig {
-    /// Keep visible in Niri overview mode
+    /// Show while the Niri overview is open; if false, hide while it's open
     pub show_on_overview: bool,
-    /// Always show the minimap (if false, only shows on focus change)
+    /// Always show the minimap (if false, only shows on events)
     pub always_visible: bool,
+    /// Whether window, focus, workspace and layout events show the minimap
+    /// (when not `always_visible`)
+    pub show_on_events: bool,
     /// How long to stay visible after a show, when `always_visible` is false
     pub hide_timeout_ms: u32,
     /// Whether floating-window focus/spawn events show the minimap (when not
@@ -280,6 +300,7 @@ impl Default for BehaviorConfig {
         Self {
             show_on_overview: true,
             always_visible: true,
+            show_on_events: true,
             hide_timeout_ms: 2000,
             show_for_floating_windows: false,
             fade_in_ms: 0,
@@ -356,6 +377,9 @@ anchor = "top-right"      # Position: top-left, top-center, top-right,
                           #           bottom-left, bottom-center, bottom-right, center
 margin_x = 10             # Horizontal margin from edge
 margin_y = 10             # Vertical margin from edge
+layer = "overlay"         # Layer-shell layer:
+                          #   "overlay" - above everything, including fullscreen windows
+                          #   "top"     - below fullscreen windows and other overlay surfaces
 workspace_mode = "all"    # Which workspaces to show:
                           #   "all"     - stack every workspace vertically (Overview-style)
                           #   "current" - show only the active workspace
@@ -401,10 +425,15 @@ position = "center"       # Anchor within the window rectangle (same options as 
 opacity = 1.0             # Icon opacity (0.0 - 1.0)
 # theme_override = "Papirus" # GTK icon theme name (defaults to system theme)
 min_window_size = 16      # Skip icons on rectangles smaller than this (minimap pixels)
+# [icons.overrides]       # Icon per app_id: a themed icon name or an absolute file path
+# "org.example.App" = "example-icon"
+# "my-script" = "/usr/share/pixmaps/script.png"
 
 [behavior]
-show_on_overview = true        # Keep visible in Niri overview mode
+show_on_overview = true        # Show while the Niri overview is open (false = hide it there)
 always_visible = true          # Always show minimap (false = only on focus change)
+show_on_events = true          # When always_visible = false, show on window, focus,
+                               # workspace and layout events
 hide_timeout_ms = 2000         # Milliseconds before hiding after focus change
 show_for_floating_windows = false # When always_visible = false, surface the minimap for
                                   # floating-window events (focus to/from a floating window,
@@ -464,6 +493,7 @@ mod tests {
         assert_eq!(config.display.anchor, Anchor::TopRight);
         assert_eq!(config.display.margin_x, 10);
         assert_eq!(config.display.margin_y, 10);
+        assert_eq!(config.display.layer, Layer::Overlay);
         assert_eq!(config.display.workspace_mode, WorkspaceMode::All);
         assert!(!config.display.center_viewport);
 
@@ -500,9 +530,11 @@ mod tests {
         assert_eq!(config.icons.opacity, 1.0);
         assert_eq!(config.icons.theme_override, None);
         assert_eq!(config.icons.min_window_size, 16.0);
+        assert!(config.icons.overrides.is_empty());
 
         assert!(config.behavior.show_on_overview);
         assert!(config.behavior.always_visible);
+        assert!(config.behavior.show_on_events);
         assert_eq!(config.behavior.hide_timeout_ms, 2000);
         assert!(!config.behavior.show_for_floating_windows);
         assert_eq!(config.behavior.fade_in_ms, 0);
@@ -565,6 +597,31 @@ mod tests {
     }
 
     #[test]
+    fn test_icon_overrides_deserialization() {
+        let toml = r#"
+            [icons.overrides]
+            "org.example.App" = "example-icon"
+            "my-script" = "/usr/share/pixmaps/script.png"
+        "#;
+        let config: Config = toml::from_str(toml).unwrap();
+        assert_eq!(config.icons.overrides.len(), 2);
+        assert_eq!(
+            config
+                .icons
+                .overrides
+                .get("org.example.App")
+                .map(String::as_str),
+            Some("example-icon")
+        );
+        assert_eq!(
+            config.icons.overrides.get("my-script").map(String::as_str),
+            Some("/usr/share/pixmaps/script.png")
+        );
+        // The rest of [icons] keeps its defaults
+        assert!(config.icons.enabled);
+    }
+
+    #[test]
     fn test_icon_size_auto_deserialization() {
         let toml = r#"
             [icons]
@@ -590,6 +647,7 @@ mod tests {
         let defaults = Config::default();
 
         assert_eq!(config.display.height, defaults.display.height);
+        assert_eq!(config.display.layer, defaults.display.layer);
         assert_eq!(
             config.display.center_viewport,
             defaults.display.center_viewport
@@ -606,9 +664,18 @@ mod tests {
         assert_eq!(config.icons.size, defaults.icons.size);
         assert_eq!(config.icons.opacity, defaults.icons.opacity);
         assert_eq!(config.icons.theme_override, defaults.icons.theme_override);
+        assert_eq!(config.icons.overrides, defaults.icons.overrides);
         assert_eq!(
             config.behavior.always_visible,
             defaults.behavior.always_visible
+        );
+        assert_eq!(
+            config.behavior.show_on_overview,
+            defaults.behavior.show_on_overview
+        );
+        assert_eq!(
+            config.behavior.show_on_events,
+            defaults.behavior.show_on_events
         );
         assert_eq!(config.behavior.fade_in_ms, defaults.behavior.fade_in_ms);
         assert_eq!(config.behavior.fade_out_ms, defaults.behavior.fade_out_ms);
@@ -629,6 +696,18 @@ mod tests {
         "#;
         let config: Config = toml::from_str(toml).unwrap();
         assert_eq!(config.display.anchor, Anchor::BottomCenter);
+    }
+
+    #[test]
+    fn test_layer_deserialization() {
+        for (value, expected) in [("top", Layer::Top), ("overlay", Layer::Overlay)] {
+            let toml = format!("[display]\nlayer = \"{}\"", value);
+            let config: Config = toml::from_str(&toml).unwrap();
+            assert_eq!(config.display.layer, expected);
+        }
+
+        let toml = "[display]\nlayer = \"background\"";
+        assert!(toml::from_str::<Config>(toml).is_err());
     }
 
     #[test]

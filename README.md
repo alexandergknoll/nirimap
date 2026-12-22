@@ -10,7 +10,7 @@ A minimal workspace minimap overlay for the [Niri](https://github.com/YaLTeR/nir
 
 - Displays a minimap of your workspaces showing window layout
 - Two display modes: show every workspace stacked vertically (Overview-style) or only the active one
-- Renders as an overlay layer surface (visible over fullscreen windows)
+- Renders as an overlay layer surface (visible over fullscreen windows), or on the top layer if you prefer
 - Click-through design (doesn't intercept mouse events)
 - Configurable appearance (colors, borders, gaps, opacity)
 - Application icons and text labels on window rectangles (configurable fonts, colors, positions)
@@ -119,6 +119,9 @@ anchor = "top-right"        # Position: top-left, top-center, top-right,
                             #           bottom-left, bottom-center, bottom-right, center
 margin_x = 10               # Horizontal margin from edge
 margin_y = 10               # Vertical margin from edge
+layer = "overlay"           # "overlay" - above everything, including fullscreen windows
+                            # "top"     - below fullscreen windows and other overlay
+                            #             surfaces, such as a bar's popups
 workspace_mode = "all"      # "all"     - stack every workspace vertically (default)
                             # "current" - show only the active workspace
 center_viewport = false     # Keep the viewport centered and scroll the windows
@@ -162,10 +165,15 @@ position = "center"       # Anchor within the window rectangle (same options as 
 opacity = 1.0             # Icon opacity (0.0 - 1.0)
 # theme_override = "Papirus" # GTK icon theme name (defaults to system theme)
 min_window_size = 16      # Skip icons on rectangles smaller than this (minimap pixels)
+# [icons.overrides]       # Icon per app_id: a themed icon name or an absolute file path
+# "org.example.App" = "example-icon"
+# "my-script" = "/usr/share/pixmaps/script.png"
 
 [behavior]
-show_on_overview = true        # Keep visible in Niri overview mode (not yet implemented)
+show_on_overview = true        # Show while the Niri overview is open (false = hide it there)
 always_visible = true          # Always show minimap (false = only on events)
+show_on_events = true          # When always_visible = false, show on the events
+                               # listed under "Visibility Behavior"
 hide_timeout_ms = 2000         # Milliseconds before hiding after an event
 show_for_floating_windows = false # Surface the minimap for floating-window events
                                   # (focus to/from a floating window, floating window
@@ -199,7 +207,9 @@ Because of those reserved rows the height cap is reached much sooner: on a 1080p
 
 Window rectangles can show the application's icon and/or a text label to make windows easier to tell apart at a glance. Icons are enabled by default; labels are opt-in via `labels.enabled = true`.
 
-Icons are resolved from the GTK icon theme by the window's `app_id`. If no themed icon matches, nirimap scans desktop files for a matching `StartupWMClass` or desktop-file name (this is how apps like Electron-based ones usually resolve). As a last resort, the first letter of the `app_id` is drawn in a circle. Set `icons.theme_override` to use a specific icon theme instead of the system default.
+Icons are resolved from the GTK icon theme by the window's `app_id`. Steam games (`steam_app_<id>`) use the `steam_icon_<id>` icon Steam installs for them. If no themed icon matches, nirimap scans desktop files for a matching `StartupWMClass` or desktop-file name (this is how apps like Electron-based ones usually resolve). As a last resort, the first letter of the `app_id` is drawn in a circle. Set `icons.theme_override` to use a specific icon theme instead of the system default.
+
+If an app still gets the wrong icon, or none, pick one yourself in `[icons.overrides]`. Keys are exact app_ids (`niri msg windows` lists them) and values are a themed icon name or an absolute path to an image file. An override that doesn't resolve falls back to the normal lookup.
 
 Labels are drawn with Pango, so font fallback and non-Latin text work as expected, and text that doesn't fit the rectangle is ellipsized. Both decorations skip rectangles smaller than their `min_window_size` so tiny tiles stay clean.
 
@@ -212,7 +222,7 @@ The configuration file is watched for changes. Most settings will apply immediat
 - Behavior settings (visibility, timeout, fades)
 - Display settings (height, max width)
 
-**Note**: Changing `anchor` or margins requires restarting nirimap.
+**Note**: Changing `anchor`, margins or `layer` requires restarting nirimap.
 
 ### Visibility Behavior
 
@@ -223,7 +233,7 @@ When `always_visible = false`, the minimap will show temporarily when:
 - Workspace is switched
 - Window layouts change (resize, move between columns)
 
-The minimap hides automatically after `hide_timeout_ms` milliseconds.
+The minimap hides automatically after `hide_timeout_ms` milliseconds. Set `show_on_events = false` to stop these events from showing it.
 
 Set `fade_in_ms` / `fade_out_ms` to fade it in and out instead of popping (for example 120 and 180). If it is shown again while fading out, it fades back in from its current opacity.
 
@@ -236,6 +246,19 @@ By default, the minimap stays hidden for floating-window activity:
 Floating windows aren't drawn on the minimap, so this activity would
 otherwise cause a distracting on/off flash. Set
 `show_for_floating_windows = true` to restore the prior behavior.
+
+#### Niri Overview
+
+With `show_on_overview = true` (the default) the minimap stays visible the whole time the Niri overview is open, whatever `always_visible` says. When the overview closes it goes back to normal: with `always_visible = false` it hides after `hide_timeout_ms`, or right away if `show_on_events = false`. With `show_on_overview = false` it is hidden while the overview is open, and with `always_visible = true` it comes back when the overview closes.
+
+To show the minimap only in the overview:
+
+```toml
+[behavior]
+always_visible = false
+show_on_events = false
+show_on_overview = true
+```
 
 ## Known Limitations
 

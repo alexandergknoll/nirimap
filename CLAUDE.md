@@ -34,11 +34,11 @@ src/
 - Uses `niri-ipc` crate to communicate with Niri via Unix socket (`$NIRI_SOCKET`)
 - Subscribes to event stream for real-time updates
 - The IPC thread sends `StateUpdate`s over an `async-channel`; the GTK main loop awaits them, then drains and coalesces any backlog in batches at most every 50 ms
-- Key events: `WindowOpenedOrChanged`, `WindowClosed`, `WindowFocusChanged`, `WorkspaceActivated`, `WindowLayoutsChanged`
+- Key events: `WindowOpenedOrChanged`, `WindowClosed`, `WindowFocusChanged`, `WorkspaceActivated`, `WindowLayoutsChanged`, `OverviewOpenedOrClosed`
 
 ### Rendering
 - GTK4 `DrawingArea` with Cairo for custom drawing
-- `gtk4-layer-shell` for Wayland layer surface (overlay layer)
+- `gtk4-layer-shell` for Wayland layer surface (overlay layer by default, `display.layer`)
 - Click-through via empty Wayland input region
 - Config colours are parsed once per load into a `Palette` (invalid values log a warning and use fallbacks)
 - Dynamic width sizing based on workspace content
@@ -52,6 +52,7 @@ src/
 - Tracks last focused window to prevent duplicate show events
 - Distinguishes between new windows and property updates
 - Auto-hide with configurable timeout when `always_visible = false`
+- `visibility_for()` in `src/ui/minimap.rs` decides what each event, overview open/close or config reload does, from `always_visible`, `show_on_events` and `show_on_overview`
 - Optional fade in/out (`fade_in_ms` / `fade_out_ms`) animates the window opacity from a GTK tick callback; `hide()` stays instant
 
 ## Common Tasks
@@ -82,7 +83,7 @@ cargo install --path .   # Install to ~/.cargo/bin
 
 ## Testing
 
-`cargo test` covers config parsing, state updates, update coalescing, the reload debounce and decoration helpers. Rendering, layer-shell and visibility behaviour still need manual testing with Niri.
+`cargo test` covers config parsing, state updates, update coalescing, the reload debounce, decoration helpers and `visibility_for()`. Rendering, layer-shell and the actual showing and hiding still need manual testing with Niri.
 
 To test manually:
 1. Run `nirimap` in a terminal to see logs
