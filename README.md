@@ -10,7 +10,7 @@ A minimal workspace minimap overlay for the [Niri](https://github.com/YaLTeR/nir
 
 - Displays a minimap of your workspaces showing window layout
 - Two display modes: show every workspace stacked vertically (Overview-style) or only the active one
-- Renders as an overlay layer surface (visible over fullscreen windows)
+- Renders as an overlay layer surface (visible over fullscreen windows), or on the top layer if you prefer
 - Click-through design (doesn't intercept mouse events)
 - Configurable appearance (colors, borders, gaps, opacity)
 - Application icons and text labels on window rectangles (configurable fonts, colors, positions)
@@ -119,6 +119,9 @@ anchor = "top-right"        # Position: top-left, top-center, top-right,
                             #           bottom-left, bottom-center, bottom-right, center
 margin_x = 10               # Horizontal margin from edge
 margin_y = 10               # Vertical margin from edge
+layer = "overlay"           # "overlay" - above everything, including fullscreen windows
+                            # "top"     - below fullscreen windows and other overlay
+                            #             surfaces, such as a bar's popups
 workspace_mode = "all"      # "all"     - stack every workspace vertically (default)
                             # "current" - show only the active workspace
 center_viewport = false     # Keep the viewport centered and scroll the windows
@@ -217,7 +220,7 @@ The configuration file is watched for changes. Most settings will apply immediat
 - Behavior settings (visibility, timeout, fades)
 - Display settings (height, max width)
 
-**Note**: Changing `anchor` or margins requires restarting nirimap.
+**Note**: Changing `anchor`, margins or `layer` requires restarting nirimap.
 
 ### Visibility Behavior
 
