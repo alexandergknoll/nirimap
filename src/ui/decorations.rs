@@ -10,7 +10,7 @@ use gtk4::prelude::*;
 use gtk4::IconTheme;
 
 use super::draw::DrawCtx;
-use crate::config::{Anchor, FontStyle, FontWeight, IconSize, LabelContent};
+use crate::config::{Anchor, FontStyle, FontWeight, IconConfig, IconSize, LabelContent};
 use crate::state::Window;
 
 /// Inset from the window edge for icons anchored at a corner/edge.
@@ -213,12 +213,10 @@ fn draw_window_icon(ctx: &mut DrawCtx<'_>, window: &Window, x: f64, y: f64, w: f
     cr.rectangle(x, y, w, h);
     cr.clip();
 
-    match ctx.icon_cache.lookup(
-        app_id,
-        size as i32,
-        ctx.widget_scale.max(1),
-        icons.theme_override.as_deref(),
-    ) {
+    match ctx
+        .icon_cache
+        .lookup(app_id, size as i32, ctx.widget_scale.max(1), icons)
+    {
         Some(paintable) => draw_paintable(cr, &paintable, ix, iy, size, opacity),
         None => draw_letter_fallback(cr, app_id, ix, iy, size, opacity),
     }
@@ -307,7 +305,8 @@ impl IconCache {
         Self::default()
     }
 
-    /// Called on config reload so `theme_override` changes take effect.
+    /// Called on config reload so `theme_override` and `overrides` changes
+    /// take effect.
     pub fn clear(&mut self) {
         self.icons.clear();
         self.desktop_icon_map = None;
@@ -315,13 +314,14 @@ impl IconCache {
     }
 
     /// Icon for `app_id`, or `None` (the caller draws a letter fallback). Tries
-    /// the app_id as a themed icon name, then the desktop-file index.
+    /// the user's `overrides`, the app_id as a themed icon name, the Steam game
+    /// icon, then the desktop-file index.
     pub fn lookup(
         &mut self,
         app_id: &str,
         size: i32,
         scale: i32,
-        theme_override: Option<&str>,
+        config: &IconConfig,
     ) -> Option<gdk::Paintable> {
         if app_id.len() > MAX_APP_ID_LEN {
             return None;
@@ -332,7 +332,7 @@ impl IconCache {
             return cached.clone();
         }
 
-        let resolved = self.resolve(app_id, size, scale, theme_override);
+        let resolved = self.resolve(app_id, size, scale, config);
 
         if self.icons.len() >= ICON_CACHE_MAX_ENTRIES {
             tracing::debug!("Icon cache reached {} entries, flushing", self.icons.len());
@@ -347,9 +347,16 @@ impl IconCache {
         app_id: &str,
         size: i32,
         scale: i32,
-        theme_override: Option<&str>,
+        config: &IconConfig,
     ) -> Option<gdk::Paintable> {
-        let theme = self.theme(theme_override)?.clone();
+        let theme = self.theme(config.theme_override.as_deref())?.clone();
+
+        if let Some(icon) = config.overrides.get(app_id) {
+            if let Some(paintable) = self.named_or_file_icon(&theme, icon, size, scale) {
+                return Some(paintable);
+            }
+            tracing::debug!("Icon override {:?} for {:?} did not resolve", icon, app_id);
+        }
 
         let lowercase = app_id.to_lowercase();
 
@@ -361,6 +368,12 @@ impl IconCache {
                     return Some(self.themed_icon(&theme, name, size, scale));
                 }
             }
+
+            if let Some(name) = steam_icon_name(app_id) {
+                if theme.has_icon(&name) {
+                    return Some(self.themed_icon(&theme, &name, size, scale));
+                }
+            }
         }
 
         // Desktop-file fallback (how launchers resolve e.g. Electron apps).
@@ -370,17 +383,25 @@ impl IconCache {
             .get(&lowercase)?
             .clone();
 
-        // Desktop entries may give an absolute path instead of a themed name.
-        if icon_name.starts_with('/') {
-            let file = gtk4::gio::File::for_path(&icon_name);
+        self.named_or_file_icon(&theme, &icon_name, size, scale)
+    }
+
+    /// A themed icon name, or an absolute path to an image file.
+    fn named_or_file_icon(
+        &self,
+        theme: &IconTheme,
+        icon: &str,
+        size: i32,
+        scale: i32,
+    ) -> Option<gdk::Paintable> {
+        if icon.starts_with('/') {
+            let file = gtk4::gio::File::for_path(icon);
             return gdk::Texture::from_file(&file).ok().map(|t| t.upcast());
         }
 
-        if theme.has_icon(&icon_name) {
-            return Some(self.themed_icon(&theme, &icon_name, size, scale));
-        }
-
-        None
+        theme
+            .has_icon(icon)
+            .then(|| self.themed_icon(theme, icon, size, scale))
     }
 
     fn themed_icon(&self, theme: &IconTheme, name: &str, size: i32, scale: i32) -> gdk::Paintable {
@@ -429,6 +450,13 @@ fn is_plain_icon_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// Steam game windows are `steam_app_<id>`; Steam installs their icon into the
+/// theme as `steam_icon_<id>`.
+fn steam_icon_name(app_id: &str) -> Option<String> {
+    let id = app_id.strip_prefix("steam_app_")?;
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then(|| format!("steam_icon_{id}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -635,6 +663,27 @@ mod tests {
         let too_long = "a".repeat(MAX_APP_ID_LEN + 1);
         assert!(is_plain_icon_name(&ok));
         assert!(!is_plain_icon_name(&too_long));
+    }
+
+    #[test]
+    fn test_steam_icon_name_for_game_windows() {
+        assert_eq!(
+            steam_icon_name("steam_app_1091500").as_deref(),
+            Some("steam_icon_1091500")
+        );
+    }
+
+    #[test]
+    fn test_steam_icon_name_ignores_other_app_ids() {
+        for app_id in [
+            "steam",
+            "steam_app_",
+            "steam_app_default",
+            "steam_app_12a",
+            "xsteam_app_12",
+        ] {
+            assert_eq!(steam_icon_name(app_id), None, "{app_id:?}");
+        }
     }
 
     #[test]

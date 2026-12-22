@@ -162,6 +162,9 @@ position = "center"       # Anchor within the window rectangle (same options as 
 opacity = 1.0             # Icon opacity (0.0 - 1.0)
 # theme_override = "Papirus" # GTK icon theme name (defaults to system theme)
 min_window_size = 16      # Skip icons on rectangles smaller than this (minimap pixels)
+# [icons.overrides]       # Icon per app_id: a themed icon name or an absolute file path
+# "org.example.App" = "example-icon"
+# "my-script" = "/usr/share/pixmaps/script.png"
 
 [behavior]
 show_on_overview = true        # Keep visible in Niri overview mode (not yet implemented)
@@ -199,7 +202,9 @@ Because of those reserved rows the height cap is reached much sooner: on a 1080p
 
 Window rectangles can show the application's icon and/or a text label to make windows easier to tell apart at a glance. Icons are enabled by default; labels are opt-in via `labels.enabled = true`.
 
-Icons are resolved from the GTK icon theme by the window's `app_id`. If no themed icon matches, nirimap scans desktop files for a matching `StartupWMClass` or desktop-file name (this is how apps like Electron-based ones usually resolve). As a last resort, the first letter of the `app_id` is drawn in a circle. Set `icons.theme_override` to use a specific icon theme instead of the system default.
+Icons are resolved from the GTK icon theme by the window's `app_id`. Steam games (`steam_app_<id>`) use the `steam_icon_<id>` icon Steam installs for them. If no themed icon matches, nirimap scans desktop files for a matching `StartupWMClass` or desktop-file name (this is how apps like Electron-based ones usually resolve). As a last resort, the first letter of the `app_id` is drawn in a circle. Set `icons.theme_override` to use a specific icon theme instead of the system default.
+
+If an app still gets the wrong icon, or none, pick one yourself in `[icons.overrides]`. Keys are exact app_ids (`niri msg windows` lists them) and values are a themed icon name or an absolute path to an image file. An override that doesn't resolve falls back to the normal lookup.
 
 Labels are drawn with Pango, so font fallback and non-Latin text work as expected, and text that doesn't fit the rectangle is ellipsized. Both decorations skip rectangles smaller than their `min_window_size` so tiny tiles stay clean.
 
